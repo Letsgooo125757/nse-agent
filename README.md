@@ -314,6 +314,14 @@ data), not the filed statements, so treat them as indicative; most have no
 balance sheet or dividend. Standard Group (SGL) is not loaded because only
 data up to 2024 was found.
 
+**Batch 4 (December 2026)** adds KPC, OCH, NBV, FTGH and SKL. Load it with
+`nse-agent import-financials data/fundamentals/financials_2026-11-batch4.csv`.
+KPC, OCH and NBV come from the same aggregator as most of batch 3; FTGH and SKL
+come from press reports and have only a few figures (profit, and revenue for
+SKL). Not loaded: AMAC and EVRD (latest data found is 2023), UCHM and DCON
+(suspended or in insolvency), and KURV, ORCH, HBE, LKL and QMRT (no usable
+source found).
+
 - **Sources:** every row has a `source_url`, preferring the audited results
   on nse.co.ke, and a `notes` column that says what each figure means.
 - **What the figures mean:** `net_income` is profit attributable to
@@ -428,7 +436,7 @@ them from annual-report PDFs is planned for a later phase.
 pytest -q
 ```
 
-There are 157 tests. The database tests use an embedded throwaway Postgres
+There are 158 tests. The database tests use an embedded throwaway Postgres
 (`pgserver`), so no setup is needed. To run them against another server, set
 `TEST_DATABASE_URL`. The tests drop the `public` schema there, so never point
 it at real data. Network calls are replaced by fixtures in `tests/fixtures/`.
