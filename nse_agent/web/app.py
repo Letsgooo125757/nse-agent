@@ -326,6 +326,7 @@ def create_app(settings: WebSettings | None = None, *,
                                ORDER BY COALESCE(book_closure_date, payment_date, announced_date) DESC NULLS LAST
                                LIMIT 8""", (t,)).fetchall()
         news = T.search_news(ctx, ticker=t, days=90, limit=8)["articles"]
+        laws = T.get_legislation(ctx, ticker=t, status="all", limit=6)["bills"]
         position = None
         watching = False
         if ctx.profile_id is not None:
@@ -337,7 +338,7 @@ def create_app(settings: WebSettings | None = None, *,
                            ).replace("<", "\\u003c")  # safe inside <script>
         return render(request, "company.html", {"co": co, "q": quote_, "val": val, "chart": chart,
                                                 "hist_n": len(hist), "fins": fins, "divs": divs,
-                                                "news": news, "position": position, "watching": watching,
+                                                "news": news, "laws": laws, "position": position, "watching": watching,
                                                 "has_profile": ctx.profile_id is not None})
 
     @app.get("/plan", response_class=HTMLResponse)
@@ -403,6 +404,26 @@ def create_app(settings: WebSettings | None = None, *,
                                              "month": month,
                                              "topics": sorted(TOPIC_KEYWORDS), "mine": list(dict.fromkeys(mine)),
                                              "error": error})
+
+    @app.get("/legislation", response_class=HTMLResponse)
+    def legislation_page(request: Request, status: str = "active", ticker: str | None = None,
+                         _u=Depends(user_dep), conn=Depends(conn_dep)):
+        ctx = ctx_for(conn)
+        status = status if status in ("active", "passed", "all") else "active"
+        ticker = ticker.upper() if ticker else None
+        try:
+            res = T.get_legislation(ctx, ticker=ticker, status=status, limit=T.MAX_LIST)
+            error = None
+        except T.ToolError as exc:
+            res, error = {"bills": [], "bills_not_yet_analysed": 0}, str(exc)
+        affected = [r["ticker"] for r in conn.execute("SELECT DISTINCT ticker FROM bill_impacts ORDER BY ticker")]
+        month = conn.execute(
+            """SELECT COALESCE(sum(bills_analysed), 0) AS n, COALESCE(sum(bills_cost_usd), 0) AS usd
+               FROM app_usage WHERE date_trunc('month', day) = date_trunc('month', %s::date)""",
+            (ctx.today,)).fetchone()
+        return render(request, "legislation.html", {
+            "bills": res["bills"], "status": status, "ticker": ticker, "affected": affected,
+            "month": month, "unread": res["bills_not_yet_analysed"], "error": error})
 
     # ------------------------------------------------------------ changes
 

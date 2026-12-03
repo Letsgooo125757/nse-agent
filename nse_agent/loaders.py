@@ -10,9 +10,10 @@ from typing import Iterable, Iterator
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 from .config import DATA_DIR
-from .models import IndexValue, MacroObservation, NewsItem, PriceBar
+from .models import BillRecord, IndexValue, MacroObservation, NewsItem, PriceBar
 from .sources.rss import FeedConfig
 from .tagging import Tagger
 
@@ -313,3 +314,57 @@ def retag_all_news(conn: psycopg.Connection, tagger: Tagger) -> int:
             )
             n += 1
     return n
+
+
+def settled_bill_refs(conn: psycopg.Connection, source: str) -> set[str]:
+    """Bills that no longer move and already have their text: no need to fetch them again."""
+    rows = conn.execute(
+        """SELECT source_ref FROM bills
+           WHERE source = %s AND text IS NOT NULL
+             AND status IN ('assented','lapsed','withdrawn','rejected')""", (source,)).fetchall()
+    return {r["source_ref"] for r in rows}
+
+
+def upsert_bills(conn: psycopg.Connection, bills: Iterable[BillRecord], log: RunLog) -> int:
+    """Insert new bills and update ones that changed. Returns how many changed stage.
+
+    An empty field from a later fetch never wipes out a stored one (a page that lost its
+    text keeps the old text). `status_changed_at` moves only when the status itself does.
+    """
+    moved = 0
+    for b in bills:
+        log.rows_seen += 1
+        text_hash = hashlib.sha256(b.text.encode()).hexdigest()[:16] if b.text else None
+        stages = [{"stage": n, "date": d.isoformat() if d else None} for n, d in b.stages]
+        row = conn.execute(
+            """INSERT INTO bills(source, source_ref, house, bill_no, year, title, sponsor, status,
+                                 status_date, introduced_date, stages, source_url, pdf_url, text,
+                                 text_hash, status_changed_at)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, now())
+               ON CONFLICT (source, source_ref) DO UPDATE SET
+                   house = CASE WHEN EXCLUDED.house <> 'unknown' THEN EXCLUDED.house ELSE bills.house END,
+                   bill_no = COALESCE(EXCLUDED.bill_no, bills.bill_no),
+                   year = COALESCE(EXCLUDED.year, bills.year),
+                   title = EXCLUDED.title,
+                   sponsor = COALESCE(EXCLUDED.sponsor, bills.sponsor),
+                   status_changed_at = CASE WHEN EXCLUDED.status <> 'unknown'
+                                             AND EXCLUDED.status <> bills.status THEN now()
+                                            ELSE bills.status_changed_at END,
+                   status = CASE WHEN EXCLUDED.status <> 'unknown' THEN EXCLUDED.status ELSE bills.status END,
+                   status_date = COALESCE(EXCLUDED.status_date, bills.status_date),
+                   introduced_date = COALESCE(EXCLUDED.introduced_date, bills.introduced_date),
+                   stages = CASE WHEN jsonb_array_length(EXCLUDED.stages) > 0 THEN EXCLUDED.stages
+                                 ELSE bills.stages END,
+                   source_url = COALESCE(EXCLUDED.source_url, bills.source_url),
+                   pdf_url = COALESCE(EXCLUDED.pdf_url, bills.pdf_url),
+                   text = COALESCE(EXCLUDED.text, bills.text),
+                   text_hash = COALESCE(EXCLUDED.text_hash, bills.text_hash),
+                   updated_at = now()
+               RETURNING (xmax = 0) AS inserted, status_changed_at = now() AS moved""",
+            (b.source, b.source_ref, b.house, b.bill_no, b.year, b.title, b.sponsor, b.status,
+             b.status_date, b.introduced_date, Jsonb(stages), b.source_url, b.pdf_url, b.text,
+             text_hash)).fetchone()
+        log.rows_written += 1
+        if row["moved"] and not row["inserted"]:
+            moved += 1
+    return moved

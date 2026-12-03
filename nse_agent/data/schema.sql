@@ -326,6 +326,64 @@ ALTER TABLE app_usage
     ADD COLUMN IF NOT EXISTS news_cost_usd NUMERIC(10,4) NOT NULL DEFAULT 0;
 
 -- ---------------------------------------------------------------------
+-- Legislation: bills before Parliament and what they could mean for listed companies
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS bills (
+    id                 BIGSERIAL PRIMARY KEY,
+    source             TEXT NOT NULL,                 -- 'mzalendo', 'csv'
+    source_ref         TEXT NOT NULL,                 -- the source's own id, e.g. 'na/422'
+    house              TEXT NOT NULL DEFAULT 'unknown'
+                       CHECK (house IN ('national_assembly','senate','unknown')),
+    bill_no            TEXT,                          -- e.g. 'National Assembly Bill No. 26 of 2026'
+    year               INTEGER,
+    title              TEXT NOT NULL,
+    sponsor            TEXT,
+    status             TEXT NOT NULL DEFAULT 'unknown'
+                       CHECK (status IN ('introduced','first_reading','committee','second_reading',
+                                         'third_reading','assented','lapsed','withdrawn',
+                                         'rejected','unknown')),
+    status_date        DATE,
+    introduced_date    DATE,
+    stages             JSONB NOT NULL DEFAULT '[]',   -- [{"stage": "First Reading", "date": "2026-05-26"}, ...]
+    source_url         TEXT,
+    pdf_url            TEXT,
+    text               TEXT,                          -- bill text (OCR'd or typed), may be empty
+    text_hash          TEXT,
+    first_seen_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    status_changed_at  TIMESTAMPTZ,
+    UNIQUE (source, source_ref)
+);
+CREATE INDEX IF NOT EXISTS idx_bills_status ON bills(status, status_changed_at DESC);
+
+-- One AI reading per bill (re-done when the bill text changes).
+CREATE TABLE IF NOT EXISTS bill_analysis (
+    bill_id      BIGINT PRIMARY KEY REFERENCES bills(id) ON DELETE CASCADE,
+    summary      TEXT NOT NULL CHECK (length(summary) <= 700),
+    sectors      TEXT[] NOT NULL DEFAULT '{}',        -- sector codes the bill touches
+    text_hash    TEXT,                                -- the bill text this reading was based on
+    text_chars   INTEGER NOT NULL DEFAULT 0,          -- how much text the model was given
+    truncated    BOOLEAN NOT NULL DEFAULT FALSE,
+    model        TEXT NOT NULL,
+    analysed_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Which listed companies a bill could affect, and how.
+CREATE TABLE IF NOT EXISTS bill_impacts (
+    bill_id      BIGINT NOT NULL REFERENCES bills(id) ON DELETE CASCADE,
+    ticker       TEXT NOT NULL REFERENCES companies(ticker) ON UPDATE CASCADE,
+    direction    TEXT NOT NULL CHECK (direction IN ('positive','negative','mixed','unclear')),
+    mechanism    TEXT NOT NULL CHECK (length(mechanism) <= 260),
+    confidence   TEXT NOT NULL CHECK (confidence IN ('low','medium','high')),
+    PRIMARY KEY (bill_id, ticker)
+);
+CREATE INDEX IF NOT EXISTS idx_bill_impacts_ticker ON bill_impacts(ticker);
+
+ALTER TABLE app_usage
+    ADD COLUMN IF NOT EXISTS bills_analysed INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS bills_cost_usd NUMERIC(10,4) NOT NULL DEFAULT 0;
+
+-- ---------------------------------------------------------------------
 -- Views the agent's tools will query
 -- ---------------------------------------------------------------------
 

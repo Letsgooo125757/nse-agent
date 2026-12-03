@@ -6,6 +6,7 @@ arrive as spreadsheets, so these importers accept common header spellings.
 from __future__ import annotations
 
 import csv
+import re
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -188,4 +189,54 @@ def read_dividends_csv(path: Path) -> ImportResult:
                 skipped.append(f"line {lineno}: bad amount_per_share")
                 continue
             rows.append(rec)
+    return ImportResult(rows, skipped)
+
+
+def read_bills_csv(path: Path) -> ImportResult:
+    """Bills typed or exported by hand, for when the live tracker can't be read.
+
+    Required columns: title, status. Optional: source_ref (a stable id; defaults to a
+    slug of the title), house (national_assembly / senate), bill_no, year, sponsor,
+    status_date, introduced_date, source_url, pdf_url, text. Rows become BillRecords.
+    status is any of the tracker's wordings ("second reading", "signed into law", ...).
+    """
+    from ..models import BillRecord
+    from .bills import BILL_STATUSES, normalise_status
+
+    with path.open(newline="", encoding="utf-8-sig") as fh:
+        reader = csv.DictReader(fh)
+        header = {norm_header(h): h for h in (reader.fieldnames or [])}
+        for req in ("title", "status"):
+            if req not in header:
+                raise CsvFormatError(f"{path.name}: missing column {req}")
+
+        def get(row: dict, key: str) -> str:
+            return (row.get(header.get(key, ""), "") or "").strip()
+
+        rows, skipped = [], []
+        for lineno, row in enumerate(reader, start=2):
+            title = get(row, "title")
+            if not title:
+                skipped.append(f"line {lineno}: no title")
+                continue
+            raw_status = get(row, "status")
+            status = raw_status.lower().replace(" ", "_")
+            if status not in BILL_STATUSES:
+                status = normalise_status(raw_status)
+            try:
+                status_date = parse_date(get(row, "statusdate")) if get(row, "statusdate") else None
+                introduced = parse_date(get(row, "introduceddate")) if get(row, "introduceddate") else None
+            except ValueError as exc:
+                skipped.append(f"line {lineno}: {exc}")
+                continue
+            house = get(row, "house").lower().replace(" ", "_")
+            if house not in ("national_assembly", "senate"):
+                house = "unknown"
+            ref = get(row, "sourceref") or re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:80]
+            rows.append(BillRecord(
+                source="csv", source_ref=ref, title=title, house=house,
+                bill_no=get(row, "billno") or None, year=parse_int(get(row, "year") or None),
+                sponsor=get(row, "sponsor") or None, status=status, status_date=status_date,
+                introduced_date=introduced, source_url=get(row, "sourceurl") or None,
+                pdf_url=get(row, "pdfurl") or None, text=get(row, "text") or None))
     return ImportResult(rows, skipped)

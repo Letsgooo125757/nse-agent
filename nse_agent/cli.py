@@ -17,7 +17,7 @@ from . import dbcopy
 from .agent.chat import MissingApiKey
 from .config import NAIROBI_TZ, get_settings
 from .db import apply_schema, connect
-from .sources import afx, csv_files, mansa, rss
+from .sources import afx, bills as bills_source, csv_files, mansa, rss
 from .portfolio import PortfolioError
 from .sources.base import SourceError
 
@@ -247,6 +247,95 @@ def cmd_analyze_news(args) -> int:
     return 1 if res.failures and not res.articles_analysed else 0
 
 
+def cmd_import_bills(args) -> int:
+    return _run_import("import-bills", args.file, csv_files.read_bills_csv, loaders.upsert_bills)
+
+
+def cmd_ingest_bills(args) -> int:
+    """Fetch bills from Parliament Watch and save new or changed ones."""
+    base = get_settings().bills_base_url
+    with connect() as conn:
+        with loaders.ingestion_run(conn, "bills", bills_source.SOURCE) as run:
+            skip = set() if args.all else loaders.settled_bill_refs(conn, bills_source.SOURCE)
+            fetched, warnings = bills_source.fetch_bills(base, pages=args.pages, delay=args.delay,
+                                                         skip=skip, max_detail=args.limit)
+            run.warnings.extend(warnings)
+            moved = loaders.upsert_bills(conn, fetched, run)
+    print(f"ingest-bills: {len(fetched)} bills fetched, {moved} changed stage"
+          + (f", {len(warnings)} warnings" if warnings else ""))
+    for w in warnings[:5]:
+        print(f"  warning: {w}", file=sys.stderr)
+    return 0
+
+
+def cmd_check_bills(args) -> int:
+    """Test the live bill tracker without saving anything."""
+    base = get_settings().bills_base_url
+    listing = bills_source.fetch_listing(base, pages=1)
+    print(f"Listing page OK: {len(listing)} bills found, e.g.")
+    for ref, url, title in listing[:3]:
+        print(f"  {ref:12} {title[:70] or '(no title on the link)'}")
+    ref, url, _ = listing[0]
+    b = bills_source.fetch_bill(ref, url)
+    print(f"\nFirst bill page ({ref}) parsed as:")
+    print(f"  title      {b.title}")
+    print(f"  number     {b.bill_no}   house {b.house}   sponsor {b.sponsor}")
+    print(f"  status     {b.status} ({b.status_date})   introduced {b.introduced_date}")
+    print(f"  stages     {', '.join(f'{n} {d}' for n, d in b.stages) or 'none found'}")
+    print(f"  text       {len(b.text or ''):,} characters   pdf {b.pdf_url or 'none'}")
+    if not b.text or b.status == "unknown":
+        print("\nSome fields were not found, so the site's wording may have changed. "
+              "Send me this output and I'll adjust the parser.")
+    return 0
+
+
+def cmd_analyze_bills(args) -> int:
+    """AI reading of new bills: summary, sectors and affected listed companies."""
+    from . import bill_analysis
+    from .agent.chat import MissingApiKey, make_client
+    try:
+        client = make_client()
+    except MissingApiKey:
+        if args.optional:
+            print("analyze-bills: skipped (no ANTHROPIC_API_KEY set).")
+            return 0
+        raise
+    with connect() as conn:
+        res = bill_analysis.run(conn, client, since_year=args.since_year, limit=args.limit,
+                                log=(lambda *_: None) if args.quiet else print)
+    print(f"analyze-bills: {res.bills_analysed} bills, {res.impacts_saved} company impacts, "
+          f"~${res.cost_usd:.4f}" + (f", {res.skipped_over_limit} left for the next run" if res.skipped_over_limit else ""))
+    for f in res.failures[:5]:
+        print(f"  failed: {f}", file=sys.stderr)
+    return 1 if res.failures and not res.bills_analysed else 0
+
+
+def cmd_bills(args) -> int:
+    """List bills, optionally only those that could affect one company."""
+    with connect() as conn:
+        if args.ticker:
+            rows = conn.execute(
+                """SELECT b.title, b.status, b.status_date, i.direction, i.confidence, i.mechanism
+                   FROM bill_impacts i JOIN bills b ON b.id = i.bill_id
+                   WHERE i.ticker = %s ORDER BY b.status_changed_at DESC NULLS LAST""",
+                (args.ticker.upper(),)).fetchall()
+            for r in rows:
+                print(f"{r['status']:15} {r['direction']:8} ({r['confidence']}) {r['title']}\n{'':15} {r['mechanism']}")
+            if not rows:
+                print(f"No analysed bill is linked to {args.ticker.upper()} yet.")
+        else:
+            rows = conn.execute(
+                """SELECT b.title, b.status, b.status_date,
+                          (SELECT count(*) FROM bill_impacts i WHERE i.bill_id = b.id) AS n
+                   FROM bills b ORDER BY b.status_changed_at DESC NULLS LAST LIMIT %s""",
+                (args.limit,)).fetchall()
+            for r in rows:
+                print(f"{r['status']:15} {r['status_date'] or '':10} {r['n']:2} companies  {r['title']}")
+            if not rows:
+                print("No bills yet. Run `nse-agent ingest-bills` (or `import-bills FILE`).")
+    return 0
+
+
 def cmd_daily(args) -> int:
     """What cron runs after market close: prices, then news."""
     rc = 0
@@ -256,6 +345,11 @@ def cmd_daily(args) -> int:
         print(f"prices FAILED — {exc}", file=sys.stderr)
         rc = 1
     rc |= cmd_ingest_news(argparse.Namespace(source=None))
+    try:  # legislation is a bonus: never let it fail the run
+        cmd_ingest_bills(argparse.Namespace(pages=3, delay=1.0, limit=40, all=False))
+        cmd_analyze_bills(argparse.Namespace(since_year=None, limit=None, quiet=True, optional=True))
+    except Exception as exc:
+        print(f"bills FAILED — {exc}", file=sys.stderr)
     try:  # AI notes on the new articles, if an API key is configured
         cmd_analyze_news(argparse.Namespace(days=3, limit=None, quiet=True, optional=True))
     except Exception as exc:
@@ -340,10 +434,30 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--quiet", action="store_true")
     sp.add_argument("--optional", action="store_true", help="exit quietly if no API key is set")
     sp.set_defaults(func=cmd_analyze_news)
+    sp = sub.add_parser("ingest-bills", help="fetch bills before Parliament (Parliament Watch) and save them")
+    sp.add_argument("--pages", type=int, default=3, help="listing pages to read (default 3)")
+    sp.add_argument("--limit", type=int, default=40, help="max bill pages to fetch per run (default 40)")
+    sp.add_argument("--delay", type=float, default=1.0, help="seconds between requests (default 1)")
+    sp.add_argument("--all", action="store_true", help="also re-fetch bills that are already settled")
+    sp.set_defaults(func=cmd_ingest_bills)
+    sub.add_parser("check-bills", help="test the live bill tracker without saving").set_defaults(func=cmd_check_bills)
+    sp = sub.add_parser("import-bills", help="load bills from a CSV (when the tracker can't be read)")
+    sp.add_argument("file", type=Path)
+    sp.set_defaults(func=cmd_import_bills)
+    sp = sub.add_parser("analyze-bills", help="AI reading of bills: sectors and affected companies")
+    sp.add_argument("--since-year", type=int, help="ignore bills older than this year (default: last year)")
+    sp.add_argument("--limit", type=int, help="max bills this run (default BILLS_ANALYSIS_LIMIT or 12)")
+    sp.add_argument("--quiet", action="store_true")
+    sp.add_argument("--optional", action="store_true", help="exit quietly if no API key is set")
+    sp.set_defaults(func=cmd_analyze_bills)
+    sp = sub.add_parser("bills", help="list bills, or those that could affect one company")
+    sp.add_argument("--ticker", help="only bills linked to this company")
+    sp.add_argument("--limit", type=int, default=20)
+    sp.set_defaults(func=cmd_bills)
     agent_cli.register(sub)
     web_cli.register(sub)
     dbcopy.register(sub)
-    sub.add_parser("daily", help="prices + news + alerts (schedule this after 15:00 EAT)").set_defaults(func=cmd_daily)
+    sub.add_parser("daily", help="prices + news + bills + alerts (schedule this after 15:00 EAT)").set_defaults(func=cmd_daily)
     sub.add_parser("status", help="row counts and last run of each job").set_defaults(func=cmd_status)
     return p
 

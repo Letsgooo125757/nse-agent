@@ -15,7 +15,7 @@
   <header class="top">
     <a class="wordmark" href="/">NSE<span>desk</span></a>
     <nav class="nav" aria-label="Main">
-      {% for href, label in [("/", "Overview"), ("/market", "Market"), ("/plan", "Plan"), ("/alerts", "Alerts"), ("/news", "News"), ("/ask", "Ask")] %}
+      {% for href, label in [("/", "Overview"), ("/market", "Market"), ("/plan", "Plan"), ("/alerts", "Alerts"), ("/news", "News"), ("/legislation", "Laws"), ("/ask", "Ask")] %}
       <a href="{{ href }}"{% if path == href or (href != "/" and path.startswith(href)) or (href == "/market" and path.startswith("/company")) %} aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>

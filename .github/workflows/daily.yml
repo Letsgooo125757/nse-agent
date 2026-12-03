@@ -1,4 +1,4 @@
-# Weekday update for the hosted database: news, AI news notes, prices (best effort) and alerts.
+# Weekday update for the hosted database: news, AI news notes, bills before Parliament, prices (best effort) and alerts.
 # Runs at 12:30 UTC = 15:30 Nairobi, after the NSE closes.
 # Needs the repository secret DATABASE_URL (Settings > Secrets and variables > Actions).
 #
@@ -50,5 +50,13 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: nse-agent analyze-news --optional
+      - name: Bills before Parliament (best effort)
+        continue-on-error: true
+        run: nse-agent ingest-bills
+      - name: AI reading of new bills
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: nse-agent analyze-bills --optional
       - run: nse-agent alerts run
       - run: nse-agent status

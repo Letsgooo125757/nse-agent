@@ -1,0 +1,6 @@
+{# one AI reading of a bill for one company: i has ticker, direction, mechanism, confidence #}
+{% set cls = {"positive": "positive", "negative": "negative", "mixed": "neutral", "unclear": "neutral"}[i.direction] %}
+<div class="note note-{{ cls }}">
+  <span class="sent sent-{{ cls }}">{{ {"positive": "▲ Positive", "negative": "▼ Negative", "mixed": "◆ Mixed", "unclear": "● Unclear"}[i.direction] }}</span>
+  <span><a class="note-ticker" href="/company/{{ i.ticker }}">{{ i.ticker }}</a> {{ i.mechanism }}{% if i.confidence == "low" %} <span class="muted">(low confidence)</span>{% endif %}</span>
+</div>

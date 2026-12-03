@@ -30,6 +30,8 @@ class Settings:
     mansa_base_url: str = "https://mansaapi.com/api/v1"
     # repr=False keeps the key out of tracebacks and logs.
     mansa_api_key: str = field(default="", repr=False)
+    # Parliament Watch (Mzalendo): the bill tracker used for legislation.
+    bills_base_url: str = "https://mzalendo.com"
 
 
 def get_settings() -> Settings:
@@ -49,4 +51,5 @@ def get_settings() -> Settings:
         # Use the apex domain: the www host redirects, and redirects can drop the auth header.
         mansa_base_url=os.getenv("MANSA_BASE_URL", "https://mansaapi.com/api/v1"),
         mansa_api_key=os.getenv("MANSA_API_KEY", "").strip(),
+        bills_base_url=os.getenv("BILLS_BASE_URL", "https://mzalendo.com").rstrip("/"),
     )

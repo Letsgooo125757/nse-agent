@@ -101,6 +101,23 @@
   </section>
 </div>
 
+<section class="panel mt-20" aria-labelledby="lw-h">
+  <h2 id="lw-h">Laws and bills that could affect {{ co.ticker }}</h2>
+  {% if laws %}
+  <p class="small muted">AI readings of bill text, not forecasts. A bill is not law until it is assented to.</p>
+  <ul class="stack">
+    {% for b in laws %}
+    <li>
+      {% if b.source_url %}<a href="{{ b.source_url }}" rel="noopener noreferrer" target="_blank">{{ b.title }}</a>{% else %}<strong>{{ b.title }}</strong>{% endif %}
+      <div class="meta">{{ b.status|replace("_", " ")|capitalize }}{% if b.status_date %} ({{ b.status_date|d }}){% endif %}</div>
+      <div class="notes">{% for i in b.company_impacts if i.ticker == co.ticker %}{% include "_impact.html" %}{% endfor %}</div>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="small mt-12"><a href="/legislation?ticker={{ co.ticker }}&amp;status=all">All bills linked to {{ co.ticker }}</a></p>
+  {% else %}<p class="empty">No analysed bill is linked to {{ co.ticker }}. See <a href="/legislation">all laws and bills</a>.</p>{% endif %}
+</section>
+
 <section class="panel mt-20" aria-labelledby="nw-h">
   <h2 id="nw-h">News mentioning {{ co.ticker }}</h2>
   {% if news %}

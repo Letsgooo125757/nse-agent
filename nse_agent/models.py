@@ -56,6 +56,25 @@ class NewsItem:
 
 
 @dataclass(frozen=True)
+class BillRecord:
+    """One bill as a source reports it. `stages` is [(stage name, date or None), ...]."""
+    source: str
+    source_ref: str
+    title: str
+    house: str = "unknown"                  # national_assembly | senate | unknown
+    bill_no: str | None = None
+    year: int | None = None
+    sponsor: str | None = None
+    status: str = "unknown"                 # see BILL_STATUSES in sources/bills.py
+    status_date: date | None = None
+    introduced_date: date | None = None
+    stages: tuple[tuple[str, date | None], ...] = ()
+    source_url: str | None = None
+    pdf_url: str | None = None
+    text: str | None = None
+
+
+@dataclass(frozen=True)
 class MacroObservation:
     series_code: str
     obs_date: date

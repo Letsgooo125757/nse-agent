@@ -84,7 +84,12 @@ nse-agent status                     # row counts + last run of every job
 | `import-macro FILE` | Loads CBK rate, T-bill yields, USD/KES, inflation, Brent and the Fed rate. |
 | `retag-news` | Re-runs tagging over all stored news after you change aliases. |
 | `analyze-news [--days 3] [--limit N]` | AI notes: one "why this matters" sentence and a positive, negative or neutral rating per article and company you hold or watch. |
-| `daily` | Runs `ingest-prices`, `ingest-news`, `analyze-news` (if a key is set), then `alerts run` for every profile. This is the command to schedule. |
+| `ingest-bills [--pages 3] [--limit 40]` | Fetches bills before the Parliament of Kenya from Parliament Watch (Mzalendo): number, sponsor, stage, dated stages and the bill text. Settled bills (assented, lapsed, withdrawn) aren't fetched again. |
+| `check-bills` | Tests the live bill tracker and prints what it parsed, saving nothing. Run this first if `ingest-bills` finds nothing. |
+| `import-bills FILE` | Loads bills from a CSV (title and status required) when the tracker can't be read. |
+| `analyze-bills [--limit N] [--since-year Y]` | AI reading of each new or changed bill: summary, sectors and which listed companies it could affect. |
+| `bills [--ticker T]` | Lists bills, or those linked to one company. |
+| `daily` | Runs `ingest-prices`, `ingest-news`, `analyze-news` and the two bills steps (if a key is set), then `alerts run` for every profile. This is the command to schedule. |
 | `status` | Shows data counts and pipeline health. |
 
 Header-only CSV templates are in `templates/`. Enter amounts in full KES, not
@@ -232,6 +237,43 @@ $0.02–0.05. Type
 **Answer quality depends on your data.** Run `daily` every weekday, and
 import annual results (`import-financials`) for the companies you care about.
 Without them the assistant has no P/E or dividend-yield figures and will say so.
+
+## Laws and bills (`nse_agent/sources/bills.py`, `nse_agent/bill_analysis.py`)
+
+```bash
+nse-agent check-bills             # test the live tracker, saving nothing
+nse-agent ingest-bills            # fetch new and still-moving bills
+nse-agent analyze-bills           # AI reading of new bills, for every listed company
+nse-agent bills --ticker SCOM     # what could affect Safaricom
+```
+
+Bills come from Parliament Watch (Mzalendo), which states each bill's number,
+sponsor, current status, dated stages and usually the full text. Each new bill,
+or one whose text changed, goes to Claude Haiku 4.5 with a fixed schema. It
+returns a plain-language summary, the sectors the bill touches and, for the
+listed companies it could materially affect, a direction (positive, negative,
+mixed or unclear), a one-sentence mechanism and a confidence. All listed
+companies are covered, not only the ones you hold or watch.
+
+The readings show on the **Laws** page, on each Company page, and in the
+assistant's `get_legislation` tool, always beside the bill's stage.
+
+- **Cost:** a bill is about 10,000 tokens, so roughly $0.01 each.
+  `BILLS_ANALYSIS_LIMIT` caps each run (default 12), and the Laws page shows
+  this month's spend. Each bill is read once, and again only if its text changes.
+- **Long bills:** the Finance Bill runs to hundreds of pages, so the model gets
+  the opening plus the passages most about taxes, levies, licences and
+  regulated sectors, and the reading is flagged as shortened.
+- **Safety:** the model can only answer through the schema; anything invalid or
+  about an unknown company is dropped. Bill text is marked as untrusted. A bill
+  with no text is judged from its title and capped at low confidence.
+- **Limits:** these are AI readings, not forecasts. A bill can be amended,
+  delayed or defeated, so the stage is always shown, and nothing here predicts
+  whether a bill will pass. The parser reads the page's labels and wording
+  rather than its layout, but a change of wording on the site can still break it:
+  `check-bills` shows what it found, and `import-bills` loads the same fields from
+  a CSV. Check Parliament Watch's terms before heavy use; the fetcher is polite
+  (a few listing pages, one request per new bill, a pause between them).
 
 ## Phase 4: the web app
 
@@ -436,7 +478,7 @@ them from annual-report PDFs is planned for a later phase.
 pytest -q
 ```
 
-There are 158 tests. The database tests use an embedded throwaway Postgres
+There are 191 tests. The database tests use an embedded throwaway Postgres
 (`pgserver`), so no setup is needed. To run them against another server, set
 `TEST_DATABASE_URL`. The tests drop the `public` schema there, so never point
 it at real data. Network calls are replaced by fixtures in `tests/fixtures/`.

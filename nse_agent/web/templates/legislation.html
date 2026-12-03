@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Laws and bills | NSE desk{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Laws and bills</h1><span class="meta">Parliament of Kenya{% if month.n %}. AI readings this month: {{ month.n }} bills, about ${{ "%.2f"|format(month.usd) }}{% endif %}</span></div>
+<nav class="filters" aria-label="Filter bills">
+  {% for key, label in [("active", "Before Parliament"), ("passed", "Passed into law"), ("all", "All")] %}
+  <a class="chip" href="/legislation?status={{ key }}{% if ticker %}&amp;ticker={{ ticker }}{% endif %}"{% if status == key %} aria-current="true"{% endif %}>{{ label }}</a>
+  {% endfor %}
+  {% for t in affected %}<a class="chip" href="/legislation?status={{ status }}&amp;ticker={{ t }}"{% if ticker == t %} aria-current="true"{% endif %}>{{ t }}</a>{% endfor %}
+  {% if ticker %}<a class="chip" href="/legislation?status={{ status }}">Clear {{ ticker }}</a>{% endif %}
+</nav>
+<section class="panel">
+  {% if error %}<p class="flash error">{{ error }}</p>{% endif %}
+  <p class="small muted">Summaries and the Positive, Negative, Mixed or Unclear tags are written by AI from the text of each bill. They are readings, not facts or forecasts: a bill can be amended, delayed or defeated, and it is not law until it is assented to. Open the bill to check.</p>
+  {% if bills %}
+  <ul class="stack">
+    {% for b in bills %}
+    <li>
+      {% if b.source_url %}<a href="{{ b.source_url }}" rel="noopener noreferrer" target="_blank">{{ b.title }}</a>{% else %}<strong>{{ b.title }}</strong>{% endif %}
+      <div class="meta">{{ b.status|replace("_", " ")|capitalize }}{% if b.status_date %} ({{ b.status_date|d }}){% endif %}{% if b.bill_no %}, {{ b.bill_no }}{% endif %}{% if b.sponsor %}, sponsor {{ b.sponsor }}{% endif %}</div>
+      <p class="small mt-12">{{ b.summary }}</p>
+      {% if b.company_impacts %}<div class="notes">{% for i in b.company_impacts if not ticker or i.ticker == ticker %}{% include "_impact.html" %}{% endfor %}</div>
+      {% else %}<p class="small muted">No listed company is materially affected, as far as the reading found.</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">No bills match yet. They arrive when <code>nse-agent ingest-bills</code> and <code>nse-agent analyze-bills</code> run{% if unread %} ({{ unread }} waiting to be read){% endif %}.</p>
+  {% endif %}
+</section>
+{% endblock %}
