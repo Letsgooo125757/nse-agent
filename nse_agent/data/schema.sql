@@ -16,9 +16,9 @@ CREATE TABLE IF NOT EXISTS companies (
     ticker              TEXT PRIMARY KEY,                 -- NSE trading code, e.g. 'SCOM'
     name                TEXT NOT NULL,
     sector_code         TEXT REFERENCES sectors(sector_code),
-    market_segment      TEXT CHECK (market_segment IN ('MIMS','AIMS','GEMS','REIT','ETF','PREF')),
+    market_segment      TEXT CHECK (market_segment IN ('MIMS','AIMS','GEMS','REIT','ETF','PREF','GDR')),
     security_type       TEXT NOT NULL DEFAULT 'equity'
-                        CHECK (security_type IN ('equity','preference','reit','etf')),
+                        CHECK (security_type IN ('equity','preference','reit','etf','gdr')),
     isin                TEXT UNIQUE,
     shares_outstanding  BIGINT CHECK (shares_outstanding IS NULL OR shares_outstanding > 0),
     website             TEXT,
@@ -324,6 +324,14 @@ CREATE INDEX IF NOT EXISTS idx_analysis_ticker ON article_analysis(ticker, analy
 ALTER TABLE app_usage
     ADD COLUMN IF NOT EXISTS news_articles INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS news_cost_usd NUMERIC(10,4) NOT NULL DEFAULT 0;
+
+-- Databases created before GDRs were listed (Dangote, December 2026) need the wider list.
+ALTER TABLE companies DROP CONSTRAINT IF EXISTS companies_security_type_check;
+ALTER TABLE companies ADD CONSTRAINT companies_security_type_check
+    CHECK (security_type IN ('equity','preference','reit','etf','gdr'));
+ALTER TABLE companies DROP CONSTRAINT IF EXISTS companies_market_segment_check;
+ALTER TABLE companies ADD CONSTRAINT companies_market_segment_check
+    CHECK (market_segment IN ('MIMS','AIMS','GEMS','REIT','ETF','PREF','GDR'));
 
 -- ---------------------------------------------------------------------
 -- Legislation: bills before Parliament and what they could mean for listed companies

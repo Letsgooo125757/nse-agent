@@ -51,7 +51,7 @@ python -m venv .venv && source .venv/bin/activate    # Windows: .venv\Scripts\ac
 pip install -e ".[dev]"
 cp .env.example .env                 # then put your email in HTTP_USER_AGENT
 
-nse-agent init-db                    # tables, views, 73 securities, sectors, macro series
+nse-agent init-db                    # tables, views, 76 securities, sectors, macro series
 nse-agent check-feeds                # confirm each news feed works from your network
 nse-agent ingest-prices --history    # today's snapshot + ~10 days' history per traded stock
 nse-agent ingest-news
@@ -364,6 +364,13 @@ SKL). Not loaded: AMAC and EVRD (latest data found is 2023), UCHM and DCON
 (suspended or in insolvency), and KURV, ORCH, HBE, LKL and QMRT (no usable
 source found).
 
+**New listings (December 2026).** The Dangote Petroleum Refinery GDR (`DNTE`, listed
+1 Dec) and the WSA Banking Index ETF (`WSAB`, listed 7 Dec) are in the securities list.
+`DNTE` has an interim dividend in `data/fundamentals/dividends_2026-12.csv` (about
+KES 1.53 per GDR, from a news report, converted from naira). No financials are
+loaded for either: the refinery reports in naira and dollars and has no filed results
+here yet, and an ETF has no earnings (its holdings are the banks in the NSE banking index).
+
 - **Sources:** every row has a `source_url`, preferring the audited results
   on nse.co.ke, and a `notes` column that says what each figure means.
 - **What the figures mean:** `net_income` is profit attributable to
@@ -461,7 +468,7 @@ them from annual-report PDFs is planned for a later phase.
 
 ## Before you rely on the reference data
 
-`nse_agent/data/companies.csv` lists 73 securities, but some fields need checking:
+`nse_agent/data/companies.csv` lists 76 securities, but some fields need checking:
 
 - Sector assignments come from the NSE's sector classification as best I
   know it. Verify them against the current NSE listings page.
@@ -478,7 +485,7 @@ them from annual-report PDFs is planned for a later phase.
 pytest -q
 ```
 
-There are 191 tests. The database tests use an embedded throwaway Postgres
+There are 194 tests. The database tests use an embedded throwaway Postgres
 (`pgserver`), so no setup is needed. To run them against another server, set
 `TEST_DATABASE_URL`. The tests drop the `public` schema there, so never point
 it at real data. Network calls are replaced by fixtures in `tests/fixtures/`.
